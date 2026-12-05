@@ -25,55 +25,53 @@ jobs:
           aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Login to Amazon ECR
-        id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       # Build and push housing-api image
       - name: Build, Tag, and Push housing-api
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: housing-api
-          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f Dockerfile .
+          IMAGE_TAG=${GITHUB_SHA}
+          ECR_REGISTRY=024329363915.dkr.ecr.ap-southeast-2.amazonaws.com
+          ECR_REPOSITORY=housing-api
 
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f Dockerfile .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
           docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
-
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
       # Build and push housing-streamlit image
       - name: Build, Tag, and Push housing-streamlit
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: housing-streamlit
-          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f Dockerfile.streamlit .
+          IMAGE_TAG=${GITHUB_SHA}
+          ECR_REGISTRY=024329363915.dkr.ecr.ap-southeast-2.amazonaws.com
+          ECR_REPOSITORY=housing-streamlit
 
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -f Dockerfile.streamlit .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
           docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
-
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
-      # Deploy to ECS - API
-      # Enable after creating ECS services
+      # Deploy FastAPI to ECS
+      - name: Deploy housing-api-service
+        run: |
+          aws ecs update-service \
+            --cluster housing-api-cluster-ecs \
+            --service housing-api-service \
+            --force-new-deployment
 
-      # - name: Deploy housing-api-service
-      #   run: |
-      #     aws ecs update-service \
-      #       --cluster housing-api-cluster-ecs \
-      #       --service housing-api-service \
-      #       --force-new-deployment
+      # Deploy Streamlit to ECS
+      - name: Deploy housing-streamlit-service
+        run: |
+          aws ecs update-service \
+            --cluster housing-api-cluster-ecs \
+            --service housing-streamlit-service \
+            --force-new-deployment
 
-      # Deploy to ECS - Streamlit
-      # Enable after creating ECS services
-
-      # - name: Deploy housing-streamlit-service
-      #   run: |
-      #     aws ecs update-service \
-      #       --cluster housing-api-cluster-ecs \
-      #       --service housing-streamlit-service \
-      #       --force-new-deployment
+      # Verify deployment
+      - name: Wait for ECS services to stabilize
+        run: |
+          aws ecs wait services-stable \
+            --cluster housing-api-cluster-ecs \
+            --services housing-api-service housing-streamlit-service
